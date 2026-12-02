@@ -1,7 +1,6 @@
 """Pure-logic tests for asbxlib.guest. No Incus required."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
@@ -84,7 +83,7 @@ def test_render_env_file_empty_env_renders_nothing():
 # write_guest_env
 # ---------------------------------------------------------------------------
 
-def test_write_guest_env_pushes_profile_script_and_claude_settings_with_manifest_env_precedence():
+def test_write_guest_env_pushes_profile_script_with_manifest_env_precedence():
     cfg = {
         "guest_user": "agent",
         "harness_env": {"FOO": "base", "SHARED": "harness"},
@@ -95,15 +94,11 @@ def test_write_guest_env_pushes_profile_script_and_claude_settings_with_manifest
 
     guest.write_guest_env(IncusGuest(fake, "sandbox-demo"), cfg, manifest_env)
 
-    assert "/etc/profile.d/asbx-env.sh" in fake.pushed
     profile_body = fake.pushed["/etc/profile.d/asbx-env.sh"]
     assert "SHARED='manifest-wins'" in profile_body
     assert "SHARED='harness'" not in profile_body
-
-    settings_path = "/home/agent/.claude/settings.json"
-    assert settings_path in fake.pushed
-    parsed = json.loads(fake.pushed[settings_path])
-    assert parsed["env"]["SHARED"] == "manifest-wins"
+    # ~/.claude/settings.json is harnesssync's, so settings-sync refreshes it too.
+    assert "/home/agent/.claude/settings.json" not in fake.pushed
 
     # Shims before ~/.local/bin before /usr/local/bin: repo pins must beat the base Node.
     assert 'PATH="/home/agent/.local/share/mise/shims:/home/agent/.local/bin:/usr/local/bin:' in fake.pushed["/etc/environment"]

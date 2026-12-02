@@ -24,7 +24,9 @@ All keys are optional.
 | `tools`              | mise `tool: version` map (e.g. `java: corretto-21`, `maven: "3.9"`), merged over `defaults.tools` per tool. Written to the guest's `/etc/mise/config.toml`. |
 | `auth`               | Auth providers. Replaces `defaults.auth`. See [below](#auth-providers).                                                                |
 | `aws_profiles`       | Extra host AWS profiles for the `aws-creds` provider, added to `aws.profiles` from `config.yaml`. Names match `[A-Za-z0-9._-]+`.       |
-| `harness_credentials` | Credential-carrying harness items (`omp-mcp`, `omp-env`, `omp-secrets`) or `{host, guest}` entries to push, added to `harness_settings.credentials`. |
+| `harness_credentials` | Credential-carrying harness items (`omp-env`, `omp-secrets`) or `{host, guest}` entries to push, added to `harness_settings.credentials`. |
+| `claude_settings`    | Claude Code settings merged over `claude.settings` from `config.yaml` ([configuration](configuration.md#claude-code-settings)). No `env` key. |
+| `mcp_servers`        | Remote MCP servers `name: {url, type}` for this sandbox's Claude Code and omp, added to `mcp_servers` from `config.yaml` and replacing an entry of the same name ([configuration](configuration.md#mcp-servers)). |
 | `setup`              | Provision hook. Pushed to `/home/<guest_user>/.asbx/provision.sh` and run from `/workspace` as a login shell (`bash -l`) on every provision, so it must be idempotent. |
 | `guide`              | Markdown file appended to `/workspace/AGENTS.md` as "Project notes". See [below](#workspace-guide).                                     |
 

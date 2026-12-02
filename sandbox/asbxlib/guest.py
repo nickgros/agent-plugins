@@ -153,17 +153,10 @@ def render_workspace_cd(workspace: str = "/workspace") -> str:
 
 
 def write_guest_env(g: Guest, cfg: dict, manifest_env: dict) -> None:
-    guest_user = cfg["guest_user"]
     env = {**cfg["harness_env"], **cfg["defaults"]["env"], **manifest_env}
     g.push_text(ENV_FILE_PATH, render_env_file(env), mode="0644", uid=0, gid=0)
     g.push_text(WORKSPACE_CD_PATH, render_workspace_cd(), mode="0644", uid=0, gid=0)
-    g.push_text("/etc/environment", render_etc_environment(guest_user), mode="0644", uid=0, gid=0)
-
-    claude_settings = json.dumps({"env": {**cfg["harness_env"], **manifest_env}}, indent=2) + "\n"
-    guest_uid = g.uid_of(guest_user)
-    g.exec(["mkdir", "-p", f"/home/{guest_user}/.claude"], user=guest_user)
-    g.push_text(f"/home/{guest_user}/.claude/settings.json", claude_settings,
-                mode="0644", uid=guest_uid, gid=guest_uid)
+    g.push_text("/etc/environment", render_etc_environment(cfg["guest_user"]), mode="0644", uid=0, gid=0)
 
 
 def start_paseo(g: Guest) -> None:

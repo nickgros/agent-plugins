@@ -104,7 +104,7 @@ asbx ssh demo          # or connect to host `sandbox-demo` from your IDE
 | `up <group>`                         | Create or start a sandbox, then auth and provision it           |
 | `auth <group>`                       | Re-run the auth providers that aren't satisfied (`aws-creds` always re-pushes) |
 | `aws-refresh [group] [--install-timer]` | Push fresh AWS credentials into running sandboxes; install the job that re-pushes every 10 minutes and after SSO login (systemd user units on Linux, a LaunchAgent on macOS) |
-| `settings-sync [group]`              | Push host harness settings (`harness_settings`) into running sandboxes; `up` does this too |
+| `settings-sync [group]`              | Push harness config (`claude.settings`, `harness_settings`, `mcp_servers`) into running sandboxes; `up` does this too |
 | `provision <group>`                  | Re-run clone, compose and setup hook                            |
 | `list`                               | List every manifest's sandbox and its state                     |
 | `ssh <group> [cmd...]`               | SSH into the sandbox                                            |

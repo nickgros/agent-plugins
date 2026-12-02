@@ -1,12 +1,19 @@
-"""Host harness settings (omp config, rules, hooks, ...) pushed into sandboxes,
-plus the sandbox zsh dir when `shell: zsh` is set.
+"""Harness configuration pushed into sandboxes on every `asbx up` and
+`asbx settings-sync`, in three independent steps:
 
-Sync is one way, host to guest, on every `asbx up` and `asbx settings-sync`.
-The host is authoritative: a guest-side edit to a synced file is overwritten on
-the next sync, and nothing is ever read back from the guest (docs/security.md,
-"no channel back to the host"). Files that carry credentials are only synced
-when listed under `harness_settings.credentials` or a manifest's
-`harness_credentials`.
+1. ~/.claude/settings.json, rendered from `claude.settings`, the manifest's
+   `claude_settings` and the harness env. asbx owns the file.
+2. Host harness files (omp config, rules, hooks, ...) plus the sandbox zsh dir
+   when `shell: zsh` is set. The host is authoritative: a guest-side edit to
+   a synced file is overwritten on the next sync. Files that carry
+   credentials are only synced when listed under
+   `harness_settings.credentials` or a manifest's `harness_credentials`.
+3. The merged `mcp_servers` (mcpservers.py), merged into files the harnesses
+   also write. This reads those two files back, but only to merge into them:
+   what it parses never reaches a host file or another guest.
+
+Guest content never flows back to the host otherwise (docs/security.md, "no
+channel back to the host").
 """
 from __future__ import annotations
 
@@ -22,6 +29,7 @@ from typing import Any, Iterator, Optional
 
 from . import config
 from . import manifest
+from . import mcpservers
 from . import ui
 from .backend import RUNNING, Guest, SandboxBackend
 from .errors import AsbxError
@@ -243,10 +251,45 @@ def push(g: Guest, guest_user: str, files: list[SyncFile]) -> int:
     return len(changed)
 
 
+def render_claude_settings(cfg: dict, m: manifest.Manifest) -> str:
+    """The guest's ~/.claude/settings.json: the merged Claude settings (which
+    hold no `env`, see config.validate_claude_settings) plus the harness env."""
+    settings = {**m.claude_settings, "env": {**cfg["harness_env"], **m.env}}
+    return json.dumps(settings, indent=2) + "\n"
+
+
+def write_claude_settings(g: Guest, cfg: dict, m: manifest.Manifest) -> None:
+    user = cfg["guest_user"]
+    uid = g.uid_of(user)
+    g.exec(["mkdir", "-p", f"{guest_home(user)}/.claude"], user=user)
+    g.push_text(f"{guest_home(user)}/.claude/settings.json", render_claude_settings(cfg, m),
+                mode="0644", uid=uid, gid=uid)
+
+
 def sync_instance(g: Guest, cfg: dict, m: manifest.Manifest) -> None:
-    files = files_for(cfg, m)
-    pushed = push(g, cfg["guest_user"], files)
-    ui.ok(f"{m.instance}: harness settings ({len(files)} files, {pushed} updated)")
+    """Runs every step even when an earlier one fails, then raises with each
+    failure: a bad host file must not cost the guest its MCP servers."""
+    errors: list[str] = []
+    try:
+        write_claude_settings(g, cfg, m)
+    except AsbxError as e:
+        errors.append(f"claude settings: {e}")
+    try:
+        files = files_for(cfg, m)
+        pushed = push(g, cfg["guest_user"], files)
+        ui.ok(f"{m.instance}: harness settings ({len(files)} files, {pushed} updated)")
+    except AsbxError as e:
+        errors.append(str(e))
+    # After the push: a guest that synced the old omp-mcp item has its
+    # ~/.omp/agent/mcp.json pruned there, and this recreates it.
+    try:
+        written = mcpservers.sync(g, cfg["guest_user"], m.mcp_servers)
+        if m.mcp_servers or written:
+            ui.ok(f"{m.instance}: mcp servers ({len(m.mcp_servers)} declared, {len(written)} files updated)")
+    except AsbxError as e:
+        errors.append(str(e))
+    if errors:
+        raise AsbxError("; ".join(errors))
 
 
 def cmd_settings_sync(backend: SandboxBackend, cfg: dict, group: Optional[str]) -> int:

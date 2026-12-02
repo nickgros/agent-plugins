@@ -17,7 +17,7 @@ from .errors import AsbxError
 
 MANIFEST_KEYS = {
     "name", "resources", "repos", "mounts", "services", "env", "auth", "setup", "guide", "remotes",
-    "tools", "aws_profiles", "harness_credentials",
+    "tools", "aws_profiles", "harness_credentials", "claude_settings", "mcp_servers",
 }
 REPO_KEYS = {"url", "dir", "ref", "setup", "remotes"}
 MOUNT_KEYS = {"host", "guest", "mode"}
@@ -68,6 +68,8 @@ class Manifest:
     aws_profiles: list[str] = field(default_factory=list)
     harness_credentials: list[Any] = field(default_factory=list)
     tools: dict[str, str] = field(default_factory=dict)
+    claude_settings: dict[str, Any] = field(default_factory=dict)  # config's, with the manifest's merged in
+    mcp_servers: dict[str, dict[str, str]] = field(default_factory=dict)  # config's plus the manifest's
 
 
 def repo_dir(repo: dict) -> str:
@@ -120,6 +122,9 @@ def validate_manifest_dict(data: dict, manifest_path: str) -> dict:
     _validate_remotes_dict(data.get("remotes"), manifest_path, "remotes")
     _validate_aws_profiles(data.get("aws_profiles"), manifest_path, "aws_profiles")
     _validate_harness_credentials(data, manifest_path)
+    config.validate_claude_settings(data.get("claude_settings") or {},
+                                    f"manifest {manifest_path}: claude_settings")
+    config.validate_mcp_servers(data.get("mcp_servers") or {}, f"manifest {manifest_path}: mcp_servers")
 
     mounts = data.get("mounts") or []
     for mount in mounts:
@@ -252,6 +257,11 @@ def load_manifest(group: str, cfg: dict) -> Manifest:
             *_validate_harness_credentials(data, str(path)),
         ]
     }.values())
+    claude_settings = config.merge_settings(cfg["claude"]["settings"], data.get("claude_settings") or {})
+    mcp_servers = {
+        **cfg["mcp_servers"],
+        **config.validate_mcp_servers(data.get("mcp_servers") or {}, f"manifest {path}: mcp_servers"),
+    }
     env = config.normalize_env(data.get("env") or {}, "env")
     tools = {
         **cfg["defaults"]["tools"],
@@ -300,6 +310,8 @@ def load_manifest(group: str, cfg: dict) -> Manifest:
         aws_profiles=aws_profiles,
         harness_credentials=harness_credentials,
         tools=tools,
+        claude_settings=claude_settings,
+        mcp_servers=mcp_servers,
     )
 
 

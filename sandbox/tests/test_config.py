@@ -57,8 +57,13 @@ def test_deep_merge_rejects_removed_aws_profile_key():
 # ---------------------------------------------------------------------------
 
 def test_harness_credential_item_in_sync_rejected():
-    with pytest.raises(AsbxError, match="'omp-mcp' carries credentials"):
-        config.validate_harness_list(["omp-mcp"], "harness_settings.sync", credentials=False)
+    with pytest.raises(AsbxError, match="'omp-env' carries credentials"):
+        config.validate_harness_list(["omp-env"], "harness_settings.sync", credentials=False)
+
+
+def test_removed_harness_item_points_at_its_replacement():
+    with pytest.raises(AsbxError, match="'omp-mcp' was removed; declare remote servers under mcp_servers"):
+        config.validate_harness_list(["omp-mcp"], "harness_credentials", credentials=True)
 
 
 def test_harness_plain_item_in_credentials_rejected():
@@ -114,9 +119,9 @@ def test_harness_inline_guest_defaults_to_host():
 
 def test_load_config_rejects_credential_item_in_sync(tmp_path, monkeypatch):
     monkeypatch.setenv(config.CONFIG_DIR_ENV, str(tmp_path))
-    (tmp_path / "config.yaml").write_text("harness_settings:\n  sync: [omp-mcp]\n")
+    (tmp_path / "config.yaml").write_text("harness_settings:\n  sync: [omp-env]\n")
 
-    with pytest.raises(AsbxError, match="harness_settings.sync: 'omp-mcp' carries credentials"):
+    with pytest.raises(AsbxError, match="harness_settings.sync: 'omp-env' carries credentials"):
         config.load_config()
 
 
@@ -242,3 +247,85 @@ def test_set_config_value_refuses_to_drop_comments(tmp_path, monkeypatch):
     with pytest.raises(AsbxError, match="interfaces:\n    - tailscale0"):
         config.set_config_value(("network", "ingress", "interfaces"), ["tailscale0"])
     assert (tmp_path / "config.yaml").read_text() == original
+
+
+# ---------------------------------------------------------------------------
+# claude.settings and mcp_servers
+# ---------------------------------------------------------------------------
+
+def test_load_config_reads_claude_settings_and_mcp_servers(tmp_path, monkeypatch):
+    monkeypatch.setenv(config.CONFIG_DIR_ENV, str(tmp_path))
+    (tmp_path / "config.yaml").write_text(
+        "claude:\n  settings:\n    attribution: {commit: '', pr: ''}\n"
+        "mcp_servers:\n  jira: {url: 'https://mcp.atlassian.com/v1/sse', type: sse}\n"
+        "  figma: {url: 'https://mcp.figma.com/mcp'}\n")
+
+    cfg = config.load_config()
+
+    assert cfg["claude"]["settings"] == {"attribution": {"commit": "", "pr": ""}}
+    assert cfg["mcp_servers"] == {
+        "jira": {"type": "sse", "url": "https://mcp.atlassian.com/v1/sse"},
+        "figma": {"type": "http", "url": "https://mcp.figma.com/mcp"},
+    }
+
+
+def test_load_config_defaults_leave_claude_and_mcp_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv(config.CONFIG_DIR_ENV, str(tmp_path))
+    (tmp_path / "config.yaml").write_text("{}\n")
+
+    cfg = config.load_config()
+
+    assert cfg["claude"]["settings"] == {} and cfg["mcp_servers"] == {}
+
+
+def test_claude_settings_reject_env():
+    with pytest.raises(AsbxError, match="claude.settings: set Claude's env with harness_env"):
+        config.validate_claude_settings({"env": {"A": "1"}}, "claude.settings")
+
+
+@pytest.mark.parametrize("value", [["x"], {1: "x"}])
+def test_claude_settings_must_be_a_mapping_with_string_keys(value):
+    with pytest.raises(AsbxError, match="must be a mapping"):
+        config.validate_claude_settings(value, "claude.settings")
+
+
+def test_claude_settings_reject_values_json_cannot_hold():
+    import datetime
+    with pytest.raises(AsbxError, match="not representable as JSON .*quote the value"):
+        config.validate_claude_settings({"when": datetime.date(2026, 1, 1)}, "claude.settings")
+
+
+@pytest.mark.parametrize("url", ["http://localhost:3000/mcp", "http://127.0.0.1/mcp", "http://[::1]:8/mcp"])
+def test_mcp_servers_allow_plain_http_on_loopback(url):
+    assert config.validate_mcp_servers({"x": {"url": url}}, "mcp_servers")["x"]["url"] == url
+
+
+def test_mcp_server_names_up_to_100_characters():
+    assert list(config.validate_mcp_servers({"a" * 100: {"url": "https://x"}}, "mcp_servers")) == ["a" * 100]
+
+
+def test_merge_settings_merges_mappings_and_replaces_everything_else():
+    base = {"attribution": {"commit": "", "pr": ""}, "permissions": {"allow": ["a"]}, "model": "opus"}
+
+    out = config.merge_settings(base, {"attribution": {"pr": "x"}, "permissions": {"allow": ["b"]}})
+
+    assert out == {"attribution": {"commit": "", "pr": "x"}, "permissions": {"allow": ["b"]}, "model": "opus"}
+    assert base["attribution"] == {"commit": "", "pr": ""}
+
+
+@pytest.mark.parametrize("servers, message", [
+    ([], "must be a mapping"),
+    ({"bad name": {"url": "https://x"}}, "server name 'bad name'"),
+    ({"x": "https://x"}, "x must be a mapping with a url"),
+    ({"x": {}}, r"x\.url must be an https:// URL"),
+    ({"x": {"url": "ftp://x"}}, r"x\.url must be an https:// URL"),
+    ({"x": {"url": "http://mcp.example.com"}}, r"http:// only for localhost"),
+    ({"x": {"url": "http://127.0.0.1.example.com"}}, r"http:// only for localhost"),
+    ({"x": {"url": "https://"}}, r"x\.url must be an https:// URL"),
+    ({"a" * 101: {"url": "https://x"}}, "server name"),
+    ({"x": {"url": "https://x", "type": "stdio"}}, r"x\.type must be one of: http, sse"),
+    ({"x": {"command": "npx"}}, "unknown key 'command'"),
+])
+def test_mcp_servers_validation(servers, message):
+    with pytest.raises(AsbxError, match=message):
+        config.validate_mcp_servers(servers, "mcp_servers")

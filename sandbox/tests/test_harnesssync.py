@@ -73,10 +73,10 @@ def test_default_sync_excludes_credentials_and_runtime_state(host_home, cfg):
 def test_credential_opt_in_includes_file_as_0600(host_home, cfg):
     _populate(host_home)
 
-    files = harnesssync.files_for(cfg, _manifest(credentials=["omp-mcp"]))
+    files = harnesssync.files_for(cfg, _manifest(credentials=["omp-env"]))
 
-    assert _modes(files)[f"{AGENT}/mcp.json"] == "0600"
-    assert f"{AGENT}/.env" not in _modes(files)
+    assert _modes(files)[f"{AGENT}/.env"] == "0600"
+    assert f"{AGENT}/mcp.json" not in _modes(files)
 
 
 def test_credential_copy_of_same_path_wins(host_home, cfg):
@@ -415,7 +415,10 @@ def test_settings_sync_failed_target_returns_1_and_others_still_sync(sync_env, h
 
     assert harnesssync.cmd_settings_sync(IncusBackend(fake), sync_env, None) == 1
 
-    assert _synced(fake) == {"sandbox-b"}
+    # a still gets its Claude settings (an independent step), but not its harness files.
+    files_synced = {c[3].split("/", 1)[0] for c in fake.calls
+                    if c[:2] == ["file", "push"] and c[3].endswith("/.asbx/harness-settings.json")}
+    assert files_synced == {"sandbox-b"}
 
 
 def test_explicit_sync_entry_wins_over_zsh_dir_file_at_same_guest_path(host_home, cfg, tmp_path, monkeypatch):

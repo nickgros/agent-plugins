@@ -19,4 +19,7 @@ tools:
   maven: "3.9"
   pnpm: 10
 setup: synapse-provision.sh
-harness_credentials: [omp-mcp, omp-env]
+harness_credentials: [omp-env]
+mcp_servers:
+  atlassian: { url: "https://mcp.atlassian.com/v2/mcp?tools=all" }
+  figma: { url: "https://mcp.figma.com/mcp" }

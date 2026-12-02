@@ -313,9 +313,9 @@ def test_load_config_rejects_unsafe_global_profiles(config_root, value):
 
 def test_load_manifest_harness_credentials_union_config_and_manifest(config_root, cfg):
     cfg["harness_settings"]["credentials"] = ["omp-env"]
-    (config_root / "demo.yaml").write_text("harness_credentials: [omp-mcp, omp-env]\n")
+    (config_root / "demo.yaml").write_text("harness_credentials: [omp-secrets, omp-env]\n")
 
-    assert manifest.load_manifest("demo", cfg).harness_credentials == ["omp-env", "omp-mcp"]
+    assert manifest.load_manifest("demo", cfg).harness_credentials == ["omp-env", "omp-secrets"]
 
 
 def test_manifest_harness_credentials_rejects_non_credential_item(config_root, cfg):
@@ -339,3 +339,52 @@ def test_load_manifest_harness_credentials_dedup_inline_entries(config_root, cfg
     (config_root / "demo.yaml").write_text("harness_credentials: [{host: ~/x}]\n")
 
     assert manifest.load_manifest("demo", cfg).harness_credentials == [entry]
+
+
+# ---------------------------------------------------------------------------
+# claude_settings and mcp_servers
+# ---------------------------------------------------------------------------
+
+def test_load_manifest_merges_claude_settings_over_the_config(config_root, cfg):
+    cfg["claude"]["settings"] = {"attribution": {"commit": "", "pr": ""}, "model": "opus"}
+    (config_root / "demo.yaml").write_text("claude_settings:\n  attribution: {pr: custom}\n")
+
+    m = manifest.load_manifest("demo", cfg)
+
+    assert m.claude_settings == {"attribution": {"commit": "", "pr": "custom"}, "model": "opus"}
+
+
+def test_load_manifest_mcp_servers_add_to_the_config_and_win_by_name(config_root, cfg):
+    cfg["mcp_servers"] = {"jira": {"type": "http", "url": "https://old"},
+                          "docs": {"type": "http", "url": "https://docs"}}
+    (config_root / "demo.yaml").write_text(
+        "mcp_servers:\n  jira: {url: 'https://new'}\n  figma: {url: 'https://mcp.figma.com/mcp'}\n")
+
+    m = manifest.load_manifest("demo", cfg)
+
+    assert m.mcp_servers == {"jira": {"type": "http", "url": "https://new"},
+                             "docs": {"type": "http", "url": "https://docs"},
+                             "figma": {"type": "http", "url": "https://mcp.figma.com/mcp"}}
+
+
+@pytest.mark.parametrize("body", ["", "claude_settings:\nmcp_servers:\n"])
+def test_load_manifest_defaults_to_the_configs_claude_settings_and_servers(config_root, cfg, body):
+    cfg["claude"]["settings"] = {"model": "opus"}
+    cfg["mcp_servers"] = {"jira": {"type": "http", "url": "https://jira"}}
+    (config_root / "demo.yaml").write_text(body)
+
+    m = manifest.load_manifest("demo", cfg)
+
+    assert m.claude_settings == {"model": "opus"}
+    assert m.mcp_servers == {"jira": {"type": "http", "url": "https://jira"}}
+
+
+@pytest.mark.parametrize("body, message", [
+    ("claude_settings:\n  env: {A: '1'}\n", "claude_settings: set Claude's env"),
+    ("mcp_servers:\n  x: {command: npx}\n", "mcp_servers.x: unknown key 'command'"),
+])
+def test_manifest_rejects_bad_claude_settings_and_mcp_servers(config_root, cfg, body, message):
+    (config_root / "demo.yaml").write_text(body)
+
+    with pytest.raises(AsbxError, match=message):
+        manifest.load_manifest("demo", cfg)

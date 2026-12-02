@@ -119,7 +119,9 @@ The agent can use any credential placed in the guest:
   channel back to the host. A leaked credential works until it expires
   (about an hour); the host refresh job replaces it every 10 minutes.
 - Harness settings sync (`harness_settings`, `asbx settings-sync`) is host to
-  guest only. The host is authoritative, so guest edits to synced files are
+  guest only. The one read-back is `mcp_servers`: asbx reads the guest's
+  `~/.claude.json` and `~/.omp/agent/mcp.json` to merge into them and writes
+  the result back to the same file, never to the host or another guest. The host is authoritative, so guest edits to synced files are
   overwritten. Files that carry credentials are left out unless listed under
   `harness_settings.credentials` or the manifest's `harness_credentials`;
   runtime state (`agent.db`, `sessions/`, ...) is never synced. A symlink in
@@ -128,6 +130,11 @@ The agent can use any credential placed in the guest:
   includes `config.yml` and `models.yml` at mode 0644 with no opt-in, so keep
   literal API keys out of them (use environment variables, or the `omp-env`
   credential item).
+- `mcp_servers` carries only server URLs, which must be `https://` (plain
+  `http://` only for localhost), because each harness sends its token on
+  every request. Each harness signs in inside the guest and keeps its own
+  token there; asbx never copies an MCP token from the host. Changing a
+  server's URL drops the sign-in binding omp stored for it.
 - Everything in `harness_env` and `env` is exported to every guest shell
   through `/etc/profile.d/asbx-env.sh`.
 

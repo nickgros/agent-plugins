@@ -14,7 +14,7 @@ Behaviour is the same on both backends unless a line says Incus or Tart
 | `ingress setup [--create \| --adopt [IFACE]] [--print] [--yes]` | Incus only. Installs the firewall and ingress config through sudo ([details](host-setup.md#ingress-firewall)). `--create` enables managed WireGuard; `--adopt` adds an existing interface, or lists eligible ones and asks. `--print` prints the files and commands instead; `--yes` skips confirmation. |
 | `build-base`        | Bakes the base image ([details](host-setup.md#asbx-build-base)).                                             |
 | `aws-refresh [group] [--install-timer]` | Pushes fresh AWS credentials into running sandboxes. `--install-timer` installs the job that re-pushes every 10 minutes and shortly after `~/.aws/sso/cache` changes: systemd user units on Linux, the LaunchAgent `~/Library/LaunchAgents/com.asbx.aws-refresh.plist` on macOS ([manifests](manifest.md#auth-providers)). |
-| `settings-sync [group]` | Pushes host harness settings into running sandboxes.                                                     |
+| `settings-sync [group]` | Pushes `~/.claude/settings.json`, host harness settings and `mcp_servers` into running sandboxes.       |
 
 ## Sandbox lifecycle
 
@@ -50,7 +50,8 @@ Idempotent. Steps, in order:
 5. Sets the hostname to the instance name and rewrites `authorized_keys`
    (the asbx key plus `ssh.extra_pubkeys`).
 6. Writes the SSH config, the env files, the git identity and the harness
-   settings.
+   config (`~/.claude/settings.json`, harness settings, `mcp_servers`). A
+   failed harness step is a warning, and the other steps still run.
 7. Starts `asbx-paseo.service` (the Paseo daemon). A running daemon is left
    alone, so env changes reach it only after a reboot or
    `sudo systemctl restart asbx-paseo` in the guest. An image built before

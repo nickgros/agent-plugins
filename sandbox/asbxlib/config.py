@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import posixpath
 import re
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -132,12 +134,22 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "sync": ["omp"],
         "credentials": [],
     },
+    "claude": {
+        # Merged into every sandbox's ~/.claude/settings.json, e.g.
+        # {attribution: {commit: "", pr: ""}}. A manifest's `claude_settings`
+        # is merged over it. `env` comes from harness_env and is rejected here.
+        "settings": {},
+    },
+    # Remote MCP servers for every sandbox's Claude Code and omp, name ->
+    # {url, type}. A manifest's `mcp_servers` adds to it, replacing an entry
+    # of the same name. Sign-in happens in the guest (docs/configuration.md).
+    "mcp_servers": {},
 }
 
 
 # User-keyed maps: any key is valid under these, not just the default ones.
 OPEN_MAPS = frozenset({"defaults.env", "defaults.remotes", "defaults.tools", "harness_env",
-                       "network.ingress.wireguard.clients"})
+                       "network.ingress.wireguard.clients", "claude.settings", "mcp_servers"})
 
 
 def deep_merge(base: dict, override: dict, path: str = "") -> dict:
@@ -213,9 +225,13 @@ HARNESS_ITEMS: dict[str, HarnessItem] = {
         ),
         credential=False,
     ),
-    "omp-mcp": HarnessItem(root="~/.omp/agent", paths=("mcp.json", ".mcp.json"), credential=True),
     "omp-env": HarnessItem(root="~/.omp/agent", paths=(".env",), credential=True),
     "omp-secrets": HarnessItem(root="~/.omp/agent", paths=("secrets.yml",), credential=True),
+}
+
+# Items that no longer exist, with what replaced them.
+REMOVED_HARNESS_ITEMS = {
+    "omp-mcp": "declare remote servers under mcp_servers instead (docs/configuration.md)",
 }
 
 _HARNESS_LIST_RULE = "must be a list of harness item names or {host, guest} mappings"
@@ -231,6 +247,8 @@ def validate_harness_list(value: Any, where: str, credentials: bool) -> list:
     for entry in value:
         if isinstance(entry, str):
             item = HARNESS_ITEMS.get(entry)
+            if entry in REMOVED_HARNESS_ITEMS:
+                raise AsbxError(f"{where}: '{entry}' was removed; {REMOVED_HARNESS_ITEMS[entry]}")
             if item is None:
                 raise AsbxError(f"{where}: unknown harness item '{entry}'")
             if item.credential and not credentials:
@@ -264,6 +282,75 @@ def validate_harness_list(value: Any, where: str, credentials: bool) -> list:
         if rest == ".":
             raise AsbxError(f"{where}: guest '{guest_path}' must name a path under ~, not ~ itself")
         out.append({"host": host_path, "guest": f"~/{rest}"})
+    return out
+
+
+def validate_claude_settings(value: Any, where: str) -> dict:
+    """A Claude Code settings.json fragment. `env` is rejected: the guest's
+    Claude env is harness_env plus the manifest's env, in one place."""
+    if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
+        raise AsbxError(f"{where} must be a mapping of Claude Code settings")
+    if "env" in value:
+        raise AsbxError(f"{where}: set Claude's env with harness_env or the manifest's env, not env here")
+    try:
+        json.dumps(value)
+    except (TypeError, ValueError) as e:
+        # YAML loads unquoted dates as dates and `!!set` as a set.
+        raise AsbxError(f"{where}: not representable as JSON ({e}); quote the value")
+    return value
+
+
+def merge_settings(base: dict, override: dict) -> dict:
+    """`override` merged into `base`: mappings merge key by key, anything else
+    (lists included) is replaced."""
+    result = dict(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(result.get(k), dict):
+            result[k] = merge_settings(result[k], v)
+        else:
+            result[k] = v
+    return result
+
+
+# omp's limit on server names; Claude Code accepts at least these.
+MCP_NAME_RULE = "[A-Za-z0-9_.-]{1,100}"
+MCP_NAME_RE = re.compile(MCP_NAME_RULE)
+MCP_TYPES = ("http", "sse")
+# Plain http only where the traffic never leaves the guest: the harness sends
+# its OAuth token on every request.
+MCP_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _mcp_url_ok(url: Any) -> bool:
+    if not isinstance(url, str):
+        return False
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme == "https":
+        return bool(parts.hostname)
+    return parts.scheme == "http" and parts.hostname in MCP_LOOPBACK_HOSTS
+
+
+def validate_mcp_servers(value: Any, where: str) -> dict[str, dict[str, str]]:
+    """name -> {url, type} for remote MCP servers, `type` defaulting to http.
+    Only remote servers: each harness signs in to them itself."""
+    if not isinstance(value, dict):
+        raise AsbxError(f"{where} must be a mapping of server name to {{url, type}}")
+    out: dict[str, dict[str, str]] = {}
+    for name, entry in value.items():
+        if not isinstance(name, str) or not MCP_NAME_RE.fullmatch(name):
+            raise AsbxError(f"{where}: server name {name!r} must match {MCP_NAME_RULE}")
+        if not isinstance(entry, dict):
+            raise AsbxError(f"{where}.{name} must be a mapping with a url")
+        for k in entry:
+            if k not in ("url", "type"):
+                raise AsbxError(f"{where}.{name}: unknown key '{k}' (only remote servers: url, type)")
+        url = entry.get("url")
+        if not _mcp_url_ok(url):
+            raise AsbxError(f"{where}.{name}.url must be an https:// URL (http:// only for localhost)")
+        kind = entry.get("type", "http")
+        if kind not in MCP_TYPES:
+            raise AsbxError(f"{where}.{name}.type must be one of: {', '.join(MCP_TYPES)}")
+        out[name] = {"type": kind, "url": url}
     return out
 
 
@@ -360,6 +447,8 @@ def load_config() -> dict[str, Any]:
     harness["sync"] = validate_harness_list(harness["sync"], "harness_settings.sync", credentials=False)
     harness["credentials"] = validate_harness_list(
         harness["credentials"], "harness_settings.credentials", credentials=True)
+    cfg["claude"]["settings"] = validate_claude_settings(cfg["claude"]["settings"], "claude.settings")
+    cfg["mcp_servers"] = validate_mcp_servers(cfg["mcp_servers"] or {}, "mcp_servers")
     if cfg["shell"] not in SHELL_PATHS:
         raise AsbxError(
             f"config {config_path()}: 'shell' must be one of: {', '.join(SHELL_PATHS)}")

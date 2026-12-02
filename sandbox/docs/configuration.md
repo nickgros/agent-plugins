@@ -49,12 +49,73 @@ does not reach an existing `config.yaml`. Add the new entries yourself.
 | `defaults.remotes`          | `{}`                                        | Extra git remotes for every repo ([manifest](manifest.md))                                                  |
 | `aws.profiles`              | `[sage-bedrock]`                            | Host AWS profiles whose short-lived credentials `aws-creds` pushes into sandboxes. A manifest's `aws_profiles` adds to it. |
 | `harness_env`               | Bedrock settings for Claude Code            | Guest environment for the harness CLIs. Also written to `~/.claude/settings.json`.                          |
+| `claude.settings`           | `{}`                                        | Claude Code settings for every sandbox, e.g. `attribution: {commit: "", pr: ""}` ([below](#claude-code-settings)). A manifest's `claude_settings` merges over it. |
+| `mcp_servers`               | `{}`                                        | Remote MCP servers for Claude Code and omp in every sandbox, `name: {url, type}` ([below](#mcp-servers)). A manifest's `mcp_servers` adds to it. |
 | `harness_settings.sync`     | `[omp]`                                     | Host harness files pushed into every sandbox on `up` and `asbx settings-sync`. Built-in item names or `{host, guest}` entries; credential items are rejected here. |
-| `harness_settings.credentials` | `[]`                                     | Opt-in credential items (`omp-mcp`, `omp-env`, `omp-secrets`) or `{host, guest}` entries, pushed as mode 0600. A manifest's `harness_credentials` adds to it. |
+| `harness_settings.credentials` | `[]`                                     | Opt-in credential items (`omp-env`, `omp-secrets`) or `{host, guest}` entries, pushed as mode 0600. A manifest's `harness_credentials` adds to it. |
 
 Guest environment precedence, lowest to highest: `harness_env`,
 `defaults.env`, then the manifest's `env`. The result is written to
 `/etc/profile.d/asbx-env.sh`.
+
+## Claude Code settings
+
+asbx owns the guest's `~/.claude/settings.json` and rewrites it on every
+`asbx up` and `asbx settings-sync`: `claude.settings`, then the manifest's `claude_settings` merged
+over it, plus an `env` block holding `harness_env` and the manifest's `env`.
+Mappings merge key by key; any other value, lists included, is replaced. An
+`env` key in either is rejected, so the guest env has one source. Nothing is
+copied from the host's `~/.claude`, whose hooks and status line usually run
+host-only scripts.
+
+```yaml
+claude:
+  settings:
+    attribution: { commit: "", pr: "" }   # no Co-Authored-By or PR footer
+```
+
+## MCP servers
+
+`mcp_servers` declares remote MCP servers by URL; `type` is `http` (the
+default) or `sse`. URLs must be `https://`; plain `http://` is accepted only
+for `localhost`, `127.0.0.1` and `[::1]`, since the harness sends its token
+on every request. The servers from `config.yaml` and the manifest's are
+merged, a manifest entry replacing one of the same name, so a server can be
+given to one sandbox only:
+
+```yaml
+# sandbox-projects/synapse.yaml
+mcp_servers:
+  atlassian: { url: "https://mcp.atlassian.com/v2/mcp?tools=all" }
+  figma: { url: "https://mcp.figma.com/mcp" }
+```
+
+On every `asbx up` and `asbx settings-sync`, asbx adds them to `mcpServers`
+in the guest's `~/.claude.json` (Claude Code) and `~/.omp/agent/mcp.json`
+(omp). Both files are also written by their harness, so they are merged,
+not replaced: asbx sets `type` and `url` on the servers it manages, keeps
+their other keys (omp's sign-in binding, for one) while the URL is
+unchanged, removes servers it added that are no longer declared, and leaves
+every other server and setting alone. Changing a server's URL drops the
+keys asbx doesn't set, so you sign in to the new server again. A sandbox with no servers declared is not touched. Other harnesses
+(Codex, Gemini, opencode) are not configured.
+
+Only remote servers can be declared, and asbx carries no credentials for
+them. Sign in once per harness inside the sandbox: `/mcp` in Claude Code or
+omp. The tokens stay in the guest, survive `asbx up` and are lost on
+`asbx rebuild` or `rm`. The sign-in redirects your browser to a `localhost`
+port the harness listens on in the guest; VS Code Remote forwards it on its
+own, plain `ssh` needs `-L <port>:localhost:<port>`. A harness that is
+running when the servers change picks them up when it restarts. Claude Code
+rewrites `~/.claude.json` while it runs, so asbx replaces the file only if it
+is unchanged since asbx read it, and merges again otherwise; after a few
+tries it gives up with a warning. Re-run `asbx settings-sync` once Claude
+Code is idle.
+
+The `omp-mcp` credential item, which copied the host's whole `mcp.json`, has
+been removed: its OAuth bindings point at the host's `agent.db`, so they
+never worked in a guest. A config or manifest that still lists it fails
+with a pointer here.
 
 ## zsh shell
 

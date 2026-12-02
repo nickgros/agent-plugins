@@ -8,7 +8,7 @@ for PyYAML, then calls `cli.main`. This is the stdlib plus PyYAML only.
 | Module           | Owns                                                                                                       |
 |------------------|------------------------------------------------------------------------------------------------------------|
 | `cli.py`         | argparse wiring; `make_backend` (config `backend`, `auto` = Incus on Linux, Tart on macOS); `ssh-proxy`; maps `AsbxError` to `error: ...` and exit 1 |
-| `config.py`      | `config.yaml` defaults, strict merge, `ASBX_CONFIG_DIR`, `backend` validation, harness item catalog and validation, `network.ingress` validation, single-key rewrites of `config.yaml` |
+| `config.py`      | `config.yaml` defaults, strict merge, `ASBX_CONFIG_DIR`, `backend` validation, harness item catalog and validation, `claude.settings` and `mcp_servers` validation, `network.ingress` validation, single-key rewrites of `config.yaml` |
 | `manifest.py`    | Manifest validation and merging over config defaults; `Manifest`, `Repo`, `Mount`                          |
 | `backend.py`     | The seam: `Guest`, `SandboxBackend`, `SandboxSpec`, `SshRoute`, normalized states, metadata keys; the `runuser` command every `Guest` runs non-root commands through; `add_check` for doctor rows |
 | `incus.py`       | `Incus`: the only place that spawns `incus`. Non-root `exec_in` goes through `runuser` for a full session. |
@@ -25,7 +25,8 @@ for PyYAML, then calls `cli.main`. This is the stdlib plus PyYAML only.
 | `sshconf.py`     | Per-instance SSH config rendered from an `SshRoute` (`HostName` or `ProxyCommand`, always `HostKeyAlias`) and the `~/.ssh/config` Include line |
 | `auth.py`        | Auth providers (`github-gh`, `aws-creds`, inline `{command, check}`)                                       |
 | `awscreds.py`    | Export host AWS credentials, push them into guests, `aws-refresh`, the refresh job (systemd user units on Linux, a LaunchAgent on macOS) |
-| `harnesssync.py` | Push host harness settings (omp config, rules, hooks) into guests; `settings-sync`                         |
+| `harnesssync.py` | Harness config for guests: `~/.claude/settings.json`, host harness files (omp config, rules, hooks), then `mcp_servers` via `mcpservers`; `settings-sync` |
+| `mcpservers.py`  | Merge declared remote MCP servers into the guest's `~/.claude.json` and `~/.omp/agent/mcp.json`; track and prune the ones asbx added |
 | `provision.py`   | Clone, remotes, worktree dirs, workspace guide (`/workspace/AGENTS.md`), compose, setup hook               |
 | `lifecycle.py`   | `list`, `ssh`, `shell`, start/stop/restart, snapshot/restore, `rebuild` (repo safety), `rm`                |
 | `doctor.py`      | `doctor` checks and `--fix`; backend rows come from `SandboxBackend.doctor_checks`                         |
@@ -61,6 +62,10 @@ for PyYAML, then calls `cli.main`. This is the stdlib plus PyYAML only.
 - **Instance state is recorded as backend metadata** (`meta_get`/`meta_set`;
   `user.asbx.*` config keys on Incus): `group`, `base_image`,
   `manifest_sha256` and `egress_mode`.
+- **Guest files are read back only to merge into them.** `mcpservers` parses
+  the guest's `~/.claude.json` and `~/.omp/agent/mcp.json` and writes the
+  result back to the same file. Nothing parsed from a guest reaches a host
+  file or another guest.
 
 ## Tests
 
