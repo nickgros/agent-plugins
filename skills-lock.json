@@ -33,13 +33,6 @@
       "computedHash": "f20a76d629ff552e85205507bcab051cc33667943f2c5bb5879b0475f26c7429",
       "commit": "398a4386fc824cb5e5aa538b156fccc93c73857a"
     },
-    "codebase-design": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "skillPath": "skills/engineering/codebase-design/SKILL.md",
-      "computedHash": "d40f025dc1b0f2020663260f38f2bcb8d6ed3523afb11e5fda624b01238677e8",
-      "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643"
-    },
     "correct": {
       "source": "cursor/plugins",
       "ref": "main",

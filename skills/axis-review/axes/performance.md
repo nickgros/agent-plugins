@@ -29,6 +29,10 @@ Each finding carries one label:
 
 Each finding states its label in the title. A finding with a read part and an inferred part becomes two findings, one per label. Only a plan or measurement present in the material you were given upgrades *inferred* to *read*.
 
+## Claimed numbers
+
+When the PR or commits claim a speedup or a measured figure, judge the claim by `../../principle-explain-the-number/SKILL.md`. A number without its run count, spread, and limiter is a finding.
+
 ## Report
 
 Each finding gives its location, label, cost model (operations × frequency × data size), the alternative as the suggested fix, and a severity. Severity is frequency × per-call cost. Every added I/O round-trip or scan on a hot path is **high**, because each one repeats on every request or message. The same cost on a rare path is **low**. Order by severity. If you find nothing, report `No findings.` and stop.

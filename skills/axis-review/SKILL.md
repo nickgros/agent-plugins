@@ -1,6 +1,6 @@
 ---
 name: axis-review
-description: 'Review a diff since a fixed point (commit, branch, tag, merge-base) across parallel axes: spec, architecture, correctness, security, performance, standards, testability, test quality, scope. Use when the user wants a branch, PR, or work-in-progress reviewed, or says "review since X".'
+description: 'Review a diff since a fixed point (commit, branch, tag, merge-base) across parallel axes: spec, approach, correctness, security, performance, standards, testability, test quality, scope. Use when the user wants a branch, PR, or work-in-progress reviewed, or says "review since X".'
 ---
 
 Review the diff between `HEAD` and a fixed point the user supplies. Each axis runs as its own parallel sub-agent with its own brief under `axes/`, so no axis's findings colour another's. This skill selects the axes, dispatches them, aggregates, and writes the review to a Markdown file in a temporary directory.
@@ -8,7 +8,7 @@ Review the diff between `HEAD` and a fixed point the user supplies. Each axis ru
 | Axis | Question | Runs when |
 | --- | --- | --- |
 | **Spec** | Does it do what the spec asked? | a spec is found (step 2) |
-| **Architecture** | Does it fit how the codebase is built, and would a cleaner design make it smaller or unnecessary? | the diff adds a production module or directory, a dependency, an exported type, interface, or abstraction (base class, registry, plugin point), or a cross-cutting mechanism (caching, retries, eventing, state store, config loading); **or** changes a schema, migration, serialized or persisted format, or an exported signature or default; **or** adds or removes env vars or feature flags; **or** touches ≥3 top-level source areas; **or** the user asks for it |
+| **Approach** | Is this the simplest straightforward way to do what the change is for? | the diff adds or changes production logic, other than a contained fix inside one function; **or** adds a module, dependency, exported type, or cross-cutting mechanism; **or** changes a schema, persisted format, or exported signature or default; **or** the user asks for it |
 | **Correctness** | Is it right, independent of the spec? | always |
 | **Security** | Can untrusted input reach a dangerous operation? | the diff touches input parsing or request handlers, authn/authz, crypto, secrets or config, shell/SQL/path/URL construction, deserialization, or dependency manifests |
 | **Performance** | Is it needlessly slow or costly at realistic scale (extra round-trips, missing index, N+1, unbounded work)? | the diff adds or changes code that performs I/O (database, network, file, cache), queries, loops over collections, or schema/index definitions |
@@ -38,10 +38,10 @@ Look for the originating spec, in this order:
 3. A spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
 4. If nothing is found, ask the user where the spec is. If they say there isn't one, Spec is skipped with "no spec available".
 
-### 3. Identify the standards and architecture sources
+### 3. Identify the standards and decision sources
 
 - **Standards**: anything in the repo that documents how code should be written, such as `CODING_STANDARDS.md` or `CONTRIBUTING.md`. The smell baseline that applies on top of them lives in `axes/standards.md`.
-- **Architecture**: ADRs (`docs/adr/`, `docs/decisions/`), `ARCHITECTURE.md`, `CONTEXT.md`, `GLOSSARY.md`, `AGENTS.md`, `CLAUDE.md`. None found is itself evidence for Architecture's documentation check.
+- **Decisions**: ADRs and decision records (`docs/adr/`, `docs/decisions/`), `AGENTS.md`, `CLAUDE.md`. They can record why a simpler shape was already rejected, which keeps Approach from re-proposing it.
 
 ### 4. Select the axes
 
@@ -53,15 +53,15 @@ Spawn one sub-agent per selected axis, all in a single batch. Each prompt carrie
 
 - The diff command and commit list.
 - The absolute path of the axis brief, with the instruction to read it first and follow it: it holds the axis's criteria and finding format.
-- For Spec and Test Quality: the path or fetched contents of the spec.
-- For Standards: the standards-source files from step 3. For Architecture: the architecture-source files from step 3.
+- For Spec, Approach and Test Quality: the path or fetched contents of the spec. Approach also gets the PR description when there is one, and the merge-base SHA.
+- For Standards: the standards-source files from step 3. For Approach: the decision records from step 3.
 - Read-only: sub-agents read code and git history, and leave running tests and editing files to the user, since parallel agents sharing a tree collide.
 - The shared finding rules below, verbatim.
 
 #### Shared finding rules
 
 - **Anchors**: every finding opens with `path:line` or `path:start-end`, with lines as they stand at `HEAD`. Every symbol a finding or fix names (function, method, type, config key, env var, test) carries the `path:line` of its definition, private and out-of-diff symbols included, so the reader jumps straight to it.
-- **Suggested fix**: every finding ends with one. A brief with its own fix format (Standards' `→` fix, Testability's prescription, Scope's stack, Architecture's alternative) uses that format as the fix, anchored per the rule above.
+- **Suggested fix**: every finding ends with one. A brief with its own fix format (Standards' `→` fix, Testability's prescription, Scope's stack, Approach's simpler approach) uses that format as the fix, anchored per the rule above.
   - Local: `path:line` plus a snippet of at most 3 lines.
   - Structural: a short conceptual description, its symbols anchored.
   - 2–3 viable fixes: give at most 2, each with its tradeoff in one line.
@@ -69,11 +69,12 @@ Spawn one sub-agent per selected axis, all in a single batch. Each prompt carrie
   - No sensible fix: `no fix suggested: <reason>`.
 - **Priority**: every finding carries one: P1 must be fixed before merging, P2 should be fixed before merging, P3 nice to have.
 - **Length**: report every finding worth acting on and nothing else: no narration of the search, no restating the diff.
+- **Principles**: a brief's `Principles:` line lists principle files, relative to the brief. Read each before judging. A finding that applies one names it, and you may name only principles you read.
 - **Cross-axis flags**: something serious that another axis mainly owns gets reported anyway, as a location and one line tagged `(also: <axis>)`, with no fix. A duplicate costs one line; a miss costs a bug.
 
 ### 6. Aggregate
 
-Assemble the report under `##` headings in this order, verbatim or lightly cleaned: **Spec**, **Architecture**, **Correctness**, **Security**, **Performance**, **Standards**, **Testability**, **Test Quality**, **Scope**. The order runs from _is it the right change_ through _is it right_ and _is it well made_ to _how to ship it_. Keep each finding under the axis that reported it and in that axis's order (see _Why multiple axes_), with the priority its axis gave it.
+Assemble the report under `##` headings in this order, verbatim or lightly cleaned: **Spec**, **Approach**, **Correctness**, **Security**, **Performance**, **Standards**, **Testability**, **Test Quality**, **Scope**. The order runs from _is it the right change_ through _is it right_ and _is it well made_ to _how to ship it_. Keep each finding under the axis that reported it and in that axis's order (see _Why multiple axes_), with the priority its axis gave it.
 
 Resolve every `(also: <axis>)` flag before writing:
 
@@ -97,7 +98,7 @@ A change can pass some axes and fail others:
 
 - Follows every standard but implements the wrong thing → **Standards pass, Spec fail.**
 - Does exactly what the issue asked but crashes on empty input → **Spec pass, Correctness fail.**
-- Correct and well tested, but adds a second config loader beside the existing one → **Architecture fail.**
+- Correct and well tested, but adds a second config loader beside the existing one, where extending the first would do → **Approach fail.**
 - Correct and well tested, but 1,200 lines mixing a rename with a new feature → **Scope fail.**
 - Correct and secure, but issues two queries where one would do, or one that misses an index → **Performance fail.**
 - Correct, but only testable by mocking three owned modules → **Testability fail.**
