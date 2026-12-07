@@ -119,13 +119,6 @@
       "computedHash": "43dc4210365127ca186694fea36940df3dd4d185a39c2b7eea8b1eeb9d730be6",
       "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643"
     },
-    "improve-codebase-architecture": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
-      "computedHash": "f0820b18426a7d9a6c823a890988ba0ac70bf0fd596d30d7ef07c88558728c23",
-      "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643"
-    },
     "in-your-own-words": {
       "source": "cursor/plugins",
       "ref": "main",
