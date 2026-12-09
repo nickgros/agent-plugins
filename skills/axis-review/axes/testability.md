@@ -19,4 +19,4 @@ Read the evidence from the diff's test setup. Where there are no tests, sketch t
 
 Each finding gives the quoted evidence, its diagnosis, a before → after sketch of the interface, and the unit test that becomes cheap, in one line. Drop a finding with no such test. If nothing blocks reach, report `Reach is clear.` and stop.
 
-**Mainly owned by**: fixes that land in test code (Test Quality); design smells with no test cost (Standards).
+**Mainly owned by**: fixes that land in test code (Test Quality); design smells with no test cost (Standards); the same logic repeated across call sites, or where it should live (Approach).
