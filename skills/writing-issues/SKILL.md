@@ -21,9 +21,9 @@ Include only the sections that apply, and scale length to the weight of the work
 
 - **Problem**: what is wrong or missing, and who it hurts, from their point of view. For a Bug, this is where reproduction steps and expected vs. actual behaviour live.
 - **Why now**: what surfaced it, with a pointer to the evidence: the review finding, the failing case, the conversation, the user report.
-- **Outcome**: the observable result once the issue is done, written as acceptance criteria (omit if a Bug's expected behaviour already says it completely).
-- **Constraints**: limits imposed by a real need (a caller that must keep working, a deadline, a compatibility promise), each with the need it comes from.
-- **Decisions**: anything already decided with the user, stated as a decision with its reason, so the implementer neither re-opens it nor mistakes it for a guess.
+- **Outcome**: the observable result once the issue is done, written as acceptance criteria (omit if a Bug's expected behaviour already says it completely). Make it precise enough to reject a plausible wrong fix: where a near-miss would pass a loose wording, name the near-miss and rule it out ("shown in the user's local time, not the server's").
+- **Constraints**: limits imposed by a real need (a caller that must keep working, a deadline, a compatibility promise), each with the need it comes from. A constraint you assumed rather than confirmed goes under Observations as an open question ("Does anything outside this service read this field?").
+- **Decisions**: decisions made with the user that shape the work (what it must rely on, what it leaves out), each with its reason, so the implementer neither re-opens it nor mistakes it for a guess. Tracker bookkeeping, such as why this is a new issue or which epic it sits in, goes in the issue's fields and links.
 - **Observations**: facts you already found that will save the implementer a search, labelled as observations. They are leads to check, not requirements. Record what you came across while doing other work; the digging is the implementer's.
 
 ## The requirement test
