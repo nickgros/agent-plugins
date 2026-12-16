@@ -12,7 +12,7 @@ Update the skills with
 pnpm skills:sync
 ```
 
-Review the changes, then commit and push the desired final state.
+Review the changes against the active intents, as described under "Vendored skills" in the repo's `AGENTS.md`, then commit and push the desired final state.
 
 ## Installing
 
