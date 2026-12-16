@@ -10,7 +10,7 @@ This repo sets up agent environments: `install.sh` writes to `~/.agents/skills`,
 
 Skills listed in `skills-lock.json` come from upstream. `pnpm skills:sync` overwrites them with upstream's copies, so a local change survives only if its intent is recorded.
 
-- A commit that changes a vendored skill, or adds a repo skill that overrides one, gets one `Intent:` trailer per decision it makes against upstream: what we want, and why, on one line. Retire an intent with an `Intent-Dropped:` trailer carrying the same text.
+- A commit that changes a vendored skill, or adds repo text that overrides or counters one, gets one `Intent:` trailer per decision it makes against upstream: what we want, and why, on one line. Retire an intent with an `Intent-Dropped:` trailer carrying the same text.
 - After a sync, before committing it, list the active intents:
 
   ```sh

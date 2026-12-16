@@ -24,6 +24,9 @@ An index of the pstack principles that shape a technical design. Each link is a 
 
 - redesign-from-first-principles pulls toward rework. Weigh it against the smallest change that meets the requirement, and state which one the design takes and why.
 - experience-first justifies more polish on fewer features. It does not justify more features.
+- minimize-reader-load only inlines. Apply it with write-it-normal, which also says when extracting a function leaves the caller easier to read.
+- boundary-discipline extracts every pure function the shell could call. Keep the decision pure, and extract it only when it has a second caller or a test calls it directly.
+- type-system-discipline derives types from their source. When a derived type has to be read inside out (`Awaited<ReturnType<typeof f>>["items"][number]`), give it a name.
 
 ## Done
 
