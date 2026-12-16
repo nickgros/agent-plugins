@@ -71,3 +71,12 @@ def test_exec_in_root_passes_argv_verbatim_without_a_shell():
         "exec", "sandbox-demo", "--cwd", "/work dir", "--env", "MSG=a b",
         "--", "printf", "a b; touch /tmp/pwned",
     ]
+
+
+def test_config_set_keeps_a_value_holding_equals_signs_in_one_argument():
+    # The two-argument form made incus read `a = "b"` as a second key=value pair.
+    incus = _RecordingIncus()
+
+    incus.config_set("sandbox-demo", "raw.qemu.conf", 'a = "b"')
+
+    assert incus.calls == [["config", "set", "sandbox-demo", 'raw.qemu.conf=a = "b"']]

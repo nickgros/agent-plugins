@@ -171,6 +171,53 @@ def start_paseo(g: Guest) -> None:
     ui.ok(f"{g.instance}: paseo daemon running")
 
 
+RECLAIM_UNIT = "asbx-reclaim.service"
+# The kernel's default. 300 s reclaimed nothing in a busy guest: one sampled
+# access resets a region's age, so long ages are rarely reached.
+RECLAIM_MIN_AGE_US = 120_000_000
+
+
+def render_reclaim_unit() -> str:
+    """Turns on the kernel's DAMON_RECLAIM: page cache that hasn't been read
+    for RECLAIM_MIN_AGE_US is dropped, a little each second, at any free-memory
+    level (the default watermarks only act between 20% and 40% free). Anon
+    memory is skipped: with no guest swap it can't be reclaimed anyway. Freed
+    pages reach the host through virtio-balloon free page reporting. Sampling
+    every 100 ms instead of 5 ms cut kdamond's CPU in a live guest from 0.6% to
+    0.1% of a vCPU, and a 2 s age step is fine against a 120 s threshold."""
+    params = "/sys/module/damon_reclaim/parameters"
+    settings = (("skip_anon", "Y"), ("min_age", str(RECLAIM_MIN_AGE_US)),
+                ("sample_interval", "100000"), ("aggr_interval", "2000000"),
+                ("wmarks_high", "1000"), ("wmarks_mid", "999"), ("wmarks_low", "0"),
+                ("enabled", "Y"))
+    writes = " && ".join(f"echo {value} > {params}/{name}" for name, value in settings)
+    return f"""[Unit]
+Description=Proactive reclaim of cold page cache (asbx)
+ConditionPathExists={params}/enabled
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '{writes}'
+ExecStop=/bin/sh -c 'echo N > {params}/enabled'
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def enable_reclaim(g: Guest) -> None:
+    """Written and restarted on every start, so a changed unit reaches an
+    existing sandbox; DAMON_RECLAIM only rereads its parameters on enable."""
+    g.push_text(f"/etc/systemd/system/{RECLAIM_UNIT}", render_reclaim_unit(),
+                mode="0644", uid=0, gid=0)
+    g.exec(["systemctl", "daemon-reload"], user="root")
+    g.exec(["systemctl", "enable", RECLAIM_UNIT], user="root")
+    proc = g.exec(["systemctl", "restart", RECLAIM_UNIT], user="root", check=False)
+    if proc.returncode != 0:
+        ui.warn(f"{g.instance}: cold page cache reclaim not started:\n{(proc.stderr or '').strip()}")
+
+
 ZPROFILE_PATH = "/etc/zsh/zprofile"
 
 

@@ -25,6 +25,10 @@ from .manifest import Mount
 
 BASE_BUILD_INSTANCE = "asbx-base-build"
 
+# Incus has no key for it, so the balloon device Incus generates gets it via
+# raw.qemu.conf: the guest reports freed pages and QEMU hands them back to the host.
+FREE_PAGE_REPORTING_CONF = '[device "qemu_balloon"]\nfree-page-reporting = "on"'
+
 
 class IncusGuest:
     """`backend.Guest` over `incus exec` and `incus file push`."""
@@ -220,9 +224,29 @@ class IncusBackend:
                 )
         return True
 
+    def _ensure_free_page_reporting(self, instance: str) -> bool:
+        """Set by `apply` for new and existing sandboxes alike. Incus refuses
+        raw.qemu.conf on a running VM, so a running one is stopped first;
+        True when it was. A raw.qemu.conf of the user's own is left alone."""
+        current = self.incus.config_get(instance, "raw.qemu.conf")
+        if current == FREE_PAGE_REPORTING_CONF:
+            return False
+        if current:
+            ui.warn(f"{instance}: raw.qemu.conf is set outside asbx; free page reporting not turned on")
+            return False
+        was_running = self.state(instance) == RUNNING
+        if was_running:
+            ui.ok(f"stopping {instance} to turn on free page reporting")
+            self.stop(instance)
+        self.incus.config_set(instance, "raw.qemu.conf", FREE_PAGE_REPORTING_CONF)
+        return was_running
+
     def apply(self, cfg: dict, spec: SandboxSpec) -> bool:
         self._ensure_egress(cfg, spec)
-        return self._sync_mounts(spec.mounts, spec.instance)
+        changed = self._sync_mounts(spec.mounts, spec.instance)
+        stopped = self._ensure_free_page_reporting(spec.instance)
+        # A stopped sandbox needs no restart: `start` boots it with everything.
+        return changed and not stopped
 
     def _wait_ready(self, instance: str) -> None:
         ui.ok(f"waiting for {instance} agent")
@@ -239,6 +263,8 @@ class IncusBackend:
         # Pinned to the address the guest holds now (or the one create pinned).
         pinned = netacl.pin_nic(self.incus, spec.instance, cfg)
         ui.ok(f"{spec.instance}: eth0 pinned to {pinned} with IP/MAC filtering")
+        # After the pin: a failure here must not leave the NIC unfiltered.
+        guest.enable_reclaim(self.guest(spec.instance))
 
     def stop(self, instance: str) -> None:
         self.incus.run("stop", instance)

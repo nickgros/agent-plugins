@@ -123,7 +123,9 @@ class Incus:
         return proc.stdout.strip()
 
     def config_set(self, instance: str, key: str, value: str) -> None:
-        self.run("config", "set", instance, key, value)
+        """One `key=value` argument: the two-argument form parses a value
+        holding `=` (raw.qemu.conf) as more key=value pairs."""
+        self.run("config", "set", instance, f"{key}={value}")
 
     def device_add(self, instance: str, name: str, *device_args: str) -> subprocess.CompletedProcess:
         return self.run("config", "device", "add", instance, name, *device_args, check=False)

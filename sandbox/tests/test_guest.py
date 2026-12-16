@@ -226,6 +226,34 @@ def test_start_paseo_warns_instead_of_failing_on_an_image_without_the_unit(capsy
     assert "Unit asbx-paseo.service not found." in capsys.readouterr().err
 
 
+def test_enable_reclaim_writes_the_damon_settings_before_enabling_it_and_restarts_the_unit():
+    # DAMON_RECLAIM reads its parameters on enable, so `enabled` must come last.
+    fake = FakeIncus()
+
+    guest.enable_reclaim(IncusGuest(fake, "sandbox-demo"))
+
+    unit = fake.pushed["/etc/systemd/system/asbx-reclaim.service"]
+    [exec_start] = [line for line in unit.splitlines() if line.startswith("ExecStart=")]
+    p = "/sys/module/damon_reclaim/parameters"
+    for write in ("echo Y > {p}/skip_anon", "echo 120000000 > {p}/min_age", "echo 100000 > {p}/sample_interval",
+                  "echo 2000000 > {p}/aggr_interval", "echo 1000 > {p}/wmarks_high",
+                  "echo 999 > {p}/wmarks_mid", "echo 0 > {p}/wmarks_low"):
+        assert write.format(p=p) in exec_start
+    assert exec_start.endswith(f"echo Y > {p}/enabled'")
+    push = next(c for c in fake.calls if c[:2] == ["file", "push"])
+    assert push[4:] == ["--mode", "0644", "--uid", "0", "--gid", "0"]
+    assert ["exec", "sandbox-demo", "--", "systemctl", "restart", "asbx-reclaim.service"] in fake.calls
+
+
+def test_enable_reclaim_warns_instead_of_failing_when_the_unit_does_not_start(capsys):
+    fake = FakeIncus()
+    fake.stub("systemctl", "restart", "asbx-reclaim.service", rc=1, stderr="echo: write error: Invalid argument")
+
+    guest.enable_reclaim(IncusGuest(fake, "sandbox-demo"))
+
+    assert "write error: Invalid argument" in capsys.readouterr().err
+
+
 def test_set_hostname_names_the_guest_after_its_sandbox():
     fake = FakeIncus()
 

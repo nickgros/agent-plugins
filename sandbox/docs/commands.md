@@ -41,11 +41,18 @@ Idempotent. Steps, in order:
    `rebuild`.
 3. Syncs mounts. A mount newly added to the manifest restarts a running
    sandbox. Incus: a mount Incus refuses is an error. Tart: a share that
-   doesn't mount on a fresh boot is an error.
+   doesn't mount on a fresh boot is an error. Incus: also turns on
+   virtio-balloon free page reporting (`raw.qemu.conf`), so memory the guest
+   frees goes back to the host. Incus refuses that key on a running VM, so a
+   sandbox created before asbx set it is stopped once here; one whose
+   `raw.qemu.conf` was set by hand is left alone, with a warning.
 4. Starts the sandbox and waits for the guest agent and cloud-init. Incus:
    then pins the NIC's `ipv4.address` and turns on
    `security.ipv4_filtering` and `security.mac_filtering`; if Incus
-   refuses, `up` fails. Tart: refuses a VM that is running outside asbx's
+   refuses, `up` fails. After the pin it writes and restarts
+   `asbx-reclaim.service`, which turns on the kernel's DAMON_RECLAIM in the
+   guest: page cache unread for 2 minutes is dropped, so free page reporting
+   can hand it to the host. Tart: refuses a VM that is running outside asbx's
    launchd job, since it may have no egress rules.
 5. Sets the hostname to the instance name and rewrites `authorized_keys`
    (the asbx key plus `ssh.extra_pubkeys`).

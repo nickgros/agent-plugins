@@ -175,7 +175,7 @@ def test_apply_nic_acl_overrides_the_profile_nic_and_records_the_mode():
     netacl.apply_nic_acl(fake, "sandbox-demo", _acl_cfg())
 
     assert ["config", "device", "override", "sandbox-demo", "eth0", *ACL_OPTIONS] in fake.calls
-    assert ["config", "set", "sandbox-demo", "user.asbx.egress_mode", "acl"] in fake.calls
+    assert ["config", "set", "sandbox-demo", "user.asbx.egress_mode=acl"] in fake.calls
     assert fake.pushed == {}
 
 
@@ -186,7 +186,7 @@ def test_apply_nic_acl_updates_the_nic_in_place_when_it_is_already_instance_loca
     netacl.apply_nic_acl(fake, "sandbox-demo", _acl_cfg())
 
     assert ["config", "device", "set", "sandbox-demo", "eth0", *ACL_OPTIONS] in fake.calls
-    assert ["config", "set", "sandbox-demo", "user.asbx.egress_mode", "acl"] in fake.calls
+    assert ["config", "set", "sandbox-demo", "user.asbx.egress_mode=acl"] in fake.calls
 
 
 def test_apply_nic_acl_raises_and_records_nothing_when_incus_rejects_the_acl():

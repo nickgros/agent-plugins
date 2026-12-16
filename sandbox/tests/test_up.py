@@ -56,6 +56,7 @@ def _with_image(cfg, fake: FakeIncus) -> FakeIncus:
 def _existing_instance(cfg, egress_mode: str) -> FakeIncus:
     fake = _with_image(cfg, FakeIncus())
     fake.stub("config", "get", "user.asbx.egress_mode", stdout=egress_mode)
+    fake.stub("config", "get", "raw.qemu.conf", stdout=incusbackend.FREE_PAGE_REPORTING_CONF)
     fake.set_instance(exists=True, state="Running")
     return fake
 
@@ -67,7 +68,7 @@ def _new_instance(cfg) -> FakeIncus:
 
 
 def _acl_attached(fake: FakeIncus) -> bool:
-    return ["config", "set", "sandbox-demo", "user.asbx.egress_mode", "acl"] in fake.calls
+    return ["config", "set", "sandbox-demo", "user.asbx.egress_mode=acl"] in fake.calls
 
 
 def test_cmd_up_creates_without_user_data_and_attaches_the_acl_before_the_first_start(up_env, cfg):
@@ -81,10 +82,13 @@ def test_cmd_up_creates_without_user_data_and_attaches_the_acl_before_the_first_
     start = fake.calls.index(["start", "sandbox-demo"])
     acl = next(i for i, c in enumerate(fake.calls) if c[:4] == ["config", "device", "override", "sandbox-demo"]
                and "security.acls=asbx-egress" in c)
-    attached = fake.calls.index(["config", "set", "sandbox-demo", "user.asbx.egress_mode", "acl"])
+    attached = fake.calls.index(["config", "set", "sandbox-demo", "user.asbx.egress_mode=acl"])
     assert acl < start and attached < start
     for key, value in (("group", "demo"), ("base_image", "abc123"), ("manifest_sha256", "sha0")):
-        assert fake.calls.index(["config", "set", "sandbox-demo", f"user.asbx.{key}", value]) < start
+        assert fake.calls.index(["config", "set", "sandbox-demo", f"user.asbx.{key}={value}"]) < start
+    reporting = fake.calls.index(["config", "set", "sandbox-demo",
+                                  'raw.qemu.conf=[device "qemu_balloon"]\nfree-page-reporting = "on"'])
+    assert reporting < start
 
 
 def test_cmd_up_refuses_to_create_without_a_base_image(up_env, cfg):

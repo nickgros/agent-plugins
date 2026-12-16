@@ -74,7 +74,7 @@ def test_metadata_lives_in_user_asbx_config_keys():
 
     backend.meta_set("sandbox-demo", META_GROUP, "demo")
 
-    assert ["config", "set", "sandbox-demo", "user.asbx.group", "demo"] in fake.calls
+    assert ["config", "set", "sandbox-demo", "user.asbx.group=demo"] in fake.calls
     assert backend.meta_get("sandbox-demo", META_GROUP) == "demo"
 
 
@@ -96,7 +96,7 @@ def test_start_attaches_the_acl_to_a_guest_firewall_instance_before_booting_it(c
 
     acl = next(i for i, c in enumerate(fake.calls) if c[:4] == ["config", "device", "override", "sandbox-demo"]
                and "security.acls=asbx-egress" in c)
-    attached = fake.calls.index(["config", "set", "sandbox-demo", "user.asbx.egress_mode", "acl"])
+    attached = fake.calls.index(["config", "set", "sandbox-demo", "user.asbx.egress_mode=acl"])
     assert acl < attached < fake.calls.index(["start", "sandbox-demo"])
 
 
@@ -109,6 +109,19 @@ def test_start_and_restart_of_a_missing_instance_say_it_does_not_exist(cfg, quic
         getattr(IncusBackend(fake), method)(cfg, _spec())
 
     assert not any(c[:2] == ["config", "device"] or c[0] in ("start", "restart") for c in fake.calls)
+
+
+def test_start_turns_on_reclaim_after_pinning_the_nic_even_when_already_running(cfg, quick_start, monkeypatch):
+    # A reclaim failure must not leave a booted VM with an unfiltered NIC.
+    fake = FakeIncus()
+    fake.set_instance(exists=True, state="Running")
+    fake.stub("config", "get", "user.asbx.egress_mode", stdout="acl")
+    monkeypatch.setattr(incusbackend.netacl, "pin_nic", lambda *a, **k: fake.calls.append(["pin"]) or "10.0.0.2")
+
+    IncusBackend(fake).start(cfg, _spec())
+
+    restart = fake.calls.index(["exec", "sandbox-demo", "--", "systemctl", "restart", "asbx-reclaim.service"])
+    assert fake.calls.index(["pin"]) < restart
 
 
 # ---------------------------------------------------------------------------
@@ -143,6 +156,34 @@ def test_apply_names_the_mount_incus_refuses(tmp_path):
 
     with pytest.raises(AsbxError, match=re.escape("/home/agent/x")):
         backend.apply({}, _spec(mounts))
+
+
+# ---------------------------------------------------------------------------
+# free page reporting (apply)
+# ---------------------------------------------------------------------------
+
+def test_apply_stops_a_running_sandbox_to_turn_on_free_page_reporting(tmp_path):
+    # Incus refuses raw.qemu.conf on a running VM; `start` then boots it, so a
+    # mount change must not also ask for a restart of the now stopped VM.
+    fake, backend, mounts = _mount_backend(tmp_path, "/somewhere/else")
+    fake.set_instance(exists=True, state="Running")
+
+    assert backend.apply({}, _spec(mounts)) is False
+    stop = fake.calls.index(["stop", "sandbox-demo"])
+    assert stop < fake.calls.index(["config", "set", "sandbox-demo",
+                                    f"raw.qemu.conf={incusbackend.FREE_PAGE_REPORTING_CONF}"])
+
+
+@pytest.mark.parametrize("state", ["Running", "Stopped"])
+def test_apply_leaves_a_raw_qemu_conf_of_the_users_own_alone(tmp_path, capsys, state):
+    fake, backend, mounts = _mount_backend(tmp_path, str(tmp_path))
+    fake.stub("config", "get", "raw.qemu.conf", stdout='[device "dev-qemu_rtc"]\n')
+    fake.set_instance(exists=True, state=state)
+
+    backend.apply({}, _spec(mounts))
+
+    assert not any(c[0] == "stop" or c[:2] == ["config", "set"] for c in fake.calls)
+    assert "raw.qemu.conf is set outside asbx" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------
