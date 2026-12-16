@@ -1,6 +1,6 @@
 ---
 name: working-principles
-description: Principles for doing the work, as opposed to designing it. Use when fixing a bug, writing or reviewing a test, verifying a result, removing or migrating an API, running a measurement, planning a large mechanical change, or when two fixes have failed the same check.
+description: Principles for doing the work, as opposed to designing it. Use when writing or reshaping code, fixing a bug, writing or reviewing a test, verifying a result, removing or migrating an API, running a measurement, planning a large mechanical change, or when two fixes have failed the same check.
 ---
 
 # Working principles
